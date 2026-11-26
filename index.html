@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ràdio Búnquer</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Búnquer">
+<meta name="theme-color" content="#1c1e1a">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Stencil+Display:wght@700;900&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: una sola columna; capçalera de búnquer, filtres enganxosos, llista d'episodis, reproductor fix a baix */
+:root {
+  --bg: #1c1e1a;        /* formigó fosc */
+  --panel: #262922;
+  --line: #3a3e33;
+  --fg: #ecebe0;
+  --muted: #9a9c8c;
+  --hazard: #f2c428;    /* groc d'avís */
+  --olive: #59603f;
+  --done: #7fa36a;
+  --display: "Big Shoulders Stencil Display", "Arial Narrow", Impact, sans-serif;
+  --body: "IBM Plex Sans", -apple-system, system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; -webkit-tap-highlight-color: transparent; }
+body { padding-bottom: calc(170px + env(safe-area-inset-bottom, 0px)); }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); max-width: 760px; margin: 0 auto; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--hazard); outline-offset: 2px; }
+
+header { padding-top: calc(env(safe-area-inset-top, 0px) + 18px); padding-bottom: 14px; background:
+  repeating-linear-gradient(-45deg, var(--hazard) 0 14px, var(--bg) 14px 28px) bottom / 100% 6px no-repeat; }
+header .wrap { display: flex; align-items: end; justify-content: space-between; gap: 12px; padding-bottom: 14px; }
+h1 { font-family: var(--display); font-weight: 900; font-size: clamp(2.6rem, 11vw, 3.6rem); line-height: .85; margin: 0; letter-spacing: .01em; text-transform: uppercase; }
+h1 small { display: block; font-family: var(--mono); font-size: .72rem; letter-spacing: .14em; color: var(--muted); font-weight: 500; margin-bottom: 6px; }
+.random { font-family: var(--mono); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; border: 1px solid var(--hazard); color: var(--hazard); padding: 8px 10px; border-radius: 4px; white-space: nowrap; }
+
+.controls { position: sticky; top: 0; z-index: 5; background: var(--bg); padding-top: calc(env(safe-area-inset-top, 0px) + 10px); padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.controls .wrap { display: grid; gap: 10px; }
+#q { width: 100%; background: var(--panel); border: 1px solid var(--line); color: var(--fg); padding: 11px 12px; border-radius: 6px; font: inherit; font-size: 16px; }
+.chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; font-family: var(--mono); font-size: .78rem; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.chip[aria-pressed="true"] { background: var(--hazard); color: #1c1e1a; border-color: var(--hazard); }
+.count { font-family: var(--mono); font-size: .72rem; color: var(--muted); letter-spacing: .06em; }
+
+.section-title { font-family: var(--mono); font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--hazard); margin: 18px 0 6px; }
+ul { list-style: none; margin: 0; padding: 0; }
+.ep { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.ep:active { background: var(--panel); }
+.ep .meta { font-family: var(--mono); font-size: .72rem; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.ep .meta .s { color: var(--hazard); }
+.ep .t { font-weight: 600; line-height: 1.3; min-width: 0; }
+.ep.done .t { color: var(--muted); }
+.ep .side { grid-row: 1 / span 3; grid-column: 2; align-self: center; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); }
+.ep.playing .side { background: var(--hazard); color: #1c1e1a; border-color: var(--hazard); }
+.ep.done .side { color: var(--done); }
+.ep .bar { height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.ep .bar i { display: block; height: 100%; background: var(--hazard); }
+.empty { padding: 30px 0; color: var(--muted); text-align: center; }
+.more { width: 100%; padding: 14px; margin-top: 10px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); font-family: var(--mono); font-size: .8rem; }
+
+/* reproductor */
+.player { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--panel); border-top: 2px solid var(--hazard); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); padding-top: 10px; }
+.player .wrap { display: grid; gap: 8px; }
+.np { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.np img { width: 44px; height: 44px; object-fit: cover; border-radius: 4px; flex: none; background: var(--olive); }
+.np .info { min-width: 0; flex: 1; }
+.np .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np .date { font-family: var(--mono); font-size: .72rem; color: var(--muted); }
+.np .info button { text-align: left; width: 100%; padding: 0; }
+.seek { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-family: var(--mono); font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+input[type=range] { width: 100%; accent-color: var(--hazard); }
+.btns { display: flex; justify-content: space-between; align-items: center; }
+.btns button { min-width: 48px; height: 44px; display: grid; place-items: center; border-radius: 6px; }
+.btns .play { width: 56px; height: 56px; border-radius: 50%; background: var(--hazard); color: #1c1e1a; }
+.btns .txt { font-family: var(--mono); font-size: .8rem; color: var(--muted); }
+.desc { font-size: .9rem; color: var(--muted); line-height: 1.5; max-height: 30vh; overflow-y: auto; }
+.dlbtn.has { color: var(--done); }
+.dlbtn.busy { color: var(--hazard); font-variant-numeric: tabular-nums; }
+.dlbtn.warn { color: #e8743b; }
+.dlinfo { font-family: var(--mono); font-size: .72rem; color: var(--muted); text-align: center; }
+.ep .meta .dl { color: var(--done); }
+svg { width: 22px; height: 22px; fill: currentColor; }
+.play svg { width: 26px; height: 26px; }
+@media (prefers-reduced-motion: no-preference) { .ep { transition: background .15s; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1><small>Arxiu complet · 2020–2025</small>El Búnquer</h1>
+    <button class="random" id="random" type="button">Aleatori</button>
+  </div>
+</header>
+
+<div class="controls">
+  <div class="wrap">
+    <input id="q" type="search" placeholder="Busca un personatge, un tema…" autocomplete="off">
+    <div class="chips" id="chips" role="group" aria-label="Filtres"></div>
+    <div class="count" id="count"></div>
+  </div>
+</div>
+
+<main class="wrap">
+  <div id="resume"></div>
+  <ul id="list"></ul>
+  <button class="more" id="more" type="button" hidden>Mostra'n més</button>
+</main>
+
+<div class="player" id="player" hidden>
+  <div class="wrap">
+    <div class="np">
+      <img id="npImg" alt="">
+      <div class="info">
+        <button type="button" id="npToggle" aria-expanded="false">
+          <div class="title" id="npTitle"></div>
+          <div class="date" id="npDate"></div>
+        </button>
+      </div>
+    </div>
+    <div class="desc" id="npDesc" hidden></div>
+    <div class="seek"><span id="cur">0:00</span><input id="pos" type="range" min="0" max="1000" value="0" aria-label="Posició"><span id="dur">0:00</span></div>
+    <div class="btns">
+      <button type="button" class="txt" id="speed" aria-label="Velocitat">1×</button>
+      <button type="button" id="back" aria-label="Enrere 15 segons"><svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/><text x="12" y="16" font-size="6.5" text-anchor="middle" font-family="sans-serif">15</text></svg></button>
+      <button type="button" class="play" id="play" aria-label="Reprodueix"><svg viewBox="0 0 24 24" id="playIcon"><path d="M8 5v14l11-7z"/></svg></button>
+      <button type="button" id="fwd" aria-label="Endavant 30 segons"><svg viewBox="0 0 24 24"><path d="M12 5V1l5 5-5 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"/><text x="12" y="16" font-size="6.5" text-anchor="middle" font-family="sans-serif">30</text></svg></button>
+      <button type="button" class="txt" id="markDone" aria-label="Marca com a escoltat">Fet</button>
+      <button type="button" class="txt dlbtn" id="dl" aria-label="Descarrega l'episodi"><svg viewBox="0 0 24 24"><path d="M11 4h2v9l3.5-3.5 1.4 1.4L12 16.8l-5.9-5.9 1.4-1.4L11 13zM5 18h14v2H5z"/></svg></button>
+    </div>
+    <div class="dlinfo" id="dlInfo" hidden></div>
+  </div>
+</div>
+
+<audio id="audio" preload="metadata"></audio>
+
+<script>
+const $ = s => document.querySelector(s);
+const audio = $('#audio');
+const PAGE = 60;
+const PLAY = '<path d="M8 5v14l11-7z"/>', PAUSE = '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>';
+const SPEEDS = [1, 1.25, 1.5, 1.75, 2];
+const MONTHS = ['gen','febr','març','abr','maig','juny','jul','ag','set','oct','nov','des'];
+
+// --- estat desat al dispositiu ---
+function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }
+function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+let progress = load('bq.progress', {});   // id -> {p: segons, d: durada, done: bool, at: timestamp}
+let state = load('bq.state', { season: 0, onlyNew: false, speed: 1, current: null, order: 'desc' });
+
+let episodes = [], byId = {}, filtered = [], shown = PAGE;
+
+const fmtDate = iso => { const [y,m,d] = iso.split('-'); return `${+d} ${MONTHS[m-1]} ${y}`; };
+const fmtTime = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = String(s%60).padStart(2,'0'); return h ? `${h}:${String(m).padStart(2,'0')}:${x}` : `${m}:${x}`; };
+const durSecs = d => { const p = (d||'').split(':').map(Number); return p.length === 3 ? p[0]*3600+p[1]*60+p[2] : 0; };
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// --- filtres ---
+function renderChips() {
+  const opts = [[0,'Totes'],[1,'T1 20–21'],[2,'T2 21–22'],[3,'T3 22–23'],[4,'T4 23–24'],[5,'T5 24–25']];
+  $('#chips').innerHTML = opts.map(([v,l]) => `<button type="button" class="chip" data-s="${v}" aria-pressed="${state.season===v}">${l}</button>`).join('')
+    + `<button type="button" class="chip" data-new aria-pressed="${state.onlyNew}">No escoltats</button>`
+    + `<button type="button" class="chip" data-dl aria-pressed="${!!state.onlyDl}">Descarregats</button>`
+    + `<button type="button" class="chip" data-order aria-pressed="false">${state.order==='desc'?'↓ Més nous':'↑ Més antics'}</button>`;
+}
+$('#chips').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  if (b.dataset.s !== undefined) state.season = +b.dataset.s;
+  else if (b.hasAttribute('data-new')) state.onlyNew = !state.onlyNew;
+  else if (b.hasAttribute('data-dl')) state.onlyDl = !state.onlyDl;
+  else state.order = state.order === 'desc' ? 'asc' : 'desc';
+  save('bq.state', state); renderChips(); applyFilter();
+});
+let qTimer; $('#q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(applyFilter, 150); });
+
+function applyFilter() {
+  const q = norm($('#q').value.trim());
+  filtered = episodes.filter(e =>
+    (!state.season || e.s === state.season) &&
+    (!state.onlyNew || !progress[e.id]?.done) &&
+    (!state.onlyDl || downloaded.has(e.id)) &&
+    (!q || e._q.includes(q)));
+  if (state.order === 'asc') filtered = filtered.slice().reverse();
+  shown = PAGE; renderList();
+}
+
+// --- llista ---
+function epRow(e) {
+  const pr = progress[e.id], tot = pr?.d || durSecs(e.dur);
+  const pct = pr && tot ? Math.min(100, pr.p / tot * 100) : 0;
+  const playing = state.current === e.id;
+  const cls = ['ep', pr?.done && 'done', playing && 'playing'].filter(Boolean).join(' ');
+  const icon = pr?.done ? '✓' : (playing && !audio.paused ? '❚❚' : '▶');
+  return `<li class="${cls}" data-id="${e.id}">
+    <div class="meta"><span class="s">T${e.s}</span><span>${fmtDate(e.d)}</span><span>${e.dur.replace(/^00:/,'')}</span>${downloaded.has(e.id) ? '<span class="dl">↓ al mòbil</span>' : ''}${pr && !pr.done && pr.p > 30 ? `<span>queden ${fmtTime(tot - pr.p)}</span>` : ''}</div>
+    <div class="t">${esc(e.t)}</div>
+    ${pct > 0 && !pr.done ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
+    <div class="side" aria-hidden="true">${icon}</div>
+  </li>`;
+}
+function renderList() {
+  renderCount();
+  $('#list').innerHTML = filtered.length ? filtered.slice(0, shown).map(epRow).join('') : '<li class="empty">Cap episodi coincideix amb la cerca.</li>';
+  $('#more').hidden = shown >= filtered.length;
+  renderResume();
+}
+function renderResume() {
+  const inProg = Object.entries(progress).filter(([id,p]) => !p.done && p.p > 30 && byId[id]).sort((a,b) => b[1].at - a[1].at).slice(0, 3);
+  $('#resume').innerHTML = inProg.length && !$('#q').value ? `<div class="section-title">Continua escoltant</div><ul>${inProg.map(([id]) => epRow(byId[id])).join('')}</ul><div class="section-title">Tots els episodis</div>` : '';
+}
+$('#more').addEventListener('click', () => { shown += PAGE; renderList(); });
+document.addEventListener('click', e => {
+  const li = e.target.closest('.ep'); if (!li) return;
+  const id = +li.dataset.id;
+  if (state.current === id) togglePlay(); else playEp(id, true);
+});
+$('#random').addEventListener('click', () => {
+  const pool = episodes.filter(e => !progress[e.id]?.done);
+  const e = (pool.length ? pool : episodes)[Math.floor(Math.random() * (pool.length || episodes.length))];
+  playEp(e.id, true);
+});
+
+// --- reproductor ---
+function playEp(id, autoplay) {
+  const e = byId[id]; if (!e) return;
+  state.current = id; save('bq.state', state);
+  setSource(e);
+  audio.playbackRate = state.speed;
+  const pr = progress[id];
+  const start = pr && !pr.done ? pr.p : 0;
+  audio.addEventListener('loadedmetadata', () => { if (start > 0) audio.currentTime = start; audio.playbackRate = state.speed; }, { once: true });
+  $('#player').hidden = false;
+  $('#npTitle').textContent = e.t;
+  $('#npDate').textContent = `T${e.s} · ${fmtDate(e.d)}`;
+  $('#npDesc').textContent = e.desc || 'Sense descripció.';
+  $('#npImg').src = e.img || 'icon-192.png';
+  $('#dur').textContent = fmtTime(pr?.d || durSecs(e.dur));
+  $('#cur').textContent = fmtTime(start);
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: e.t, artist: 'El Búnquer', album: `Temporada ${e.s}`, artwork: [{ src: e.img || new URL('icon-512.png', location.href).href, sizes: '670x378' }] });
+  }
+  if (autoplay) audio.play().catch(() => {});
+  renderDlBtn(); renderList();
+}
+
+// --- descàrregues (IndexedDB, només al dispositiu) ---
+let downloaded = new Set(), dlJobs = {}, blobUrls = {}, confirmDel = null;
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('bunquer', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('audio');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function idbDo(mode, fn) {
+  const db = await idb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction('audio', mode), req = fn(tx.objectStore('audio'));
+    tx.oncomplete = () => res(req.result); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+  });
+}
+const mb = n => (n / 1048576).toFixed(0) + ' MB';
+// síncron: a iOS, play() ha de passar dins del mateix toc
+function setSource(e) { audio.src = blobUrls[e.id] || e.mp3; }
+// canvia la font de l'episodi actual mantenint posició i estat
+function swapSource(e) {
+  const t = audio.currentTime, playing = !audio.paused;
+  setSource(e);
+  audio.addEventListener('loadedmetadata', () => { if (t) audio.currentTime = t; audio.playbackRate = state.speed; }, { once: true });
+  if (playing) audio.play().catch(() => {});
+}
+async function download(e) {
+  if (dlJobs[e.id]) return;
+  const ctrl = new AbortController();
+  dlJobs[e.id] = { pct: 0, ctrl };
+  renderDlBtn();
+  try {
+    if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+    const r = await fetch(e.mp3, { signal: ctrl.signal });
+    if (!r.ok) throw new Error('http');
+    const total = +r.headers.get('content-length') || 0, reader = r.body.getReader(), chunks = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value); got += value.length;
+      const pct = total ? Math.floor(got / total * 100) : 0;
+      if (pct !== dlJobs[e.id].pct) { dlJobs[e.id].pct = pct; if (state.current === e.id) renderDlBtn(); }
+    }
+    const blob = new Blob(chunks, { type: 'audio/mpeg' });
+    await idbDo('readwrite', s => s.put(blob, e.id));
+    const stored = await idbDo('readonly', s => s.get(e.id));
+    blobUrls[e.id] = URL.createObjectURL(stored || blob);
+    downloaded.add(e.id); save('bq.dl', [...downloaded]);
+    delete dlJobs[e.id];
+    flashInfo(`Descarregat (${mb(blob.size)}). Ja el pots escoltar sense connexió.`);
+    if (state.current === e.id && audio.paused) swapSource(e);
+  } catch (err) {
+    delete dlJobs[e.id];
+    if (err.name !== 'AbortError') flashInfo(err.name === 'QuotaExceededError' ? "No queda espai. Esborra algun episodi descarregat." : "No s'ha pogut descarregar. Comprova la connexió i torna-ho a provar.");
+  }
+  renderDlBtn(); renderList(); updateUsage();
+}
+async function removeDl(id) {
+  try { await idbDo('readwrite', s => s.delete(id)); } catch {}
+  downloaded.delete(id); save('bq.dl', [...downloaded]);
+  const old = blobUrls[id]; delete blobUrls[id];
+  if (state.current === id) swapSource(byId[id]);
+  if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
+  flashInfo('Descàrrega esborrada.');
+  renderDlBtn(); renderList(); updateUsage();
+}
+let infoTimer;
+function flashInfo(msg) { const el = $('#dlInfo'); el.textContent = msg; el.hidden = false; clearTimeout(infoTimer); infoTimer = setTimeout(() => el.hidden = true, 5000); }
+function renderDlBtn() {
+  const b = $('#dl'), id = state.current; if (!id) return;
+  b.classList.remove('has', 'busy', 'warn');
+  const job = dlJobs[id];
+  if (job) { b.classList.add('busy'); b.textContent = job.pct + '%'; b.setAttribute('aria-label', 'Descarregant, toca per cancel·lar'); }
+  else if (confirmDel === id) { b.classList.add('warn'); b.textContent = 'Esborrar?'; b.setAttribute('aria-label', 'Toca per esborrar la descàrrega'); }
+  else if (downloaded.has(id)) { b.classList.add('has'); b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M11 4h2v9l3.5-3.5 1.4 1.4L12 16.8l-5.9-5.9 1.4-1.4L11 13zM5 18h14v2H5z"/></svg>'; b.setAttribute('aria-label', 'Descarregat. Toca per esborrar-lo'); }
+  else { b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M11 4h2v9l3.5-3.5 1.4 1.4L12 16.8l-5.9-5.9 1.4-1.4L11 13zM5 18h14v2H5z"/></svg>'; b.setAttribute('aria-label', "Descarrega l'episodi"); }
+}
+let delTimer;
+$('#dl').addEventListener('click', () => {
+  const id = state.current; if (!id) return;
+  if (dlJobs[id]) { dlJobs[id].ctrl.abort(); return; }
+  if (confirmDel === id) { confirmDel = null; clearTimeout(delTimer); removeDl(id); return; }
+  if (downloaded.has(id)) { confirmDel = id; renderDlBtn(); clearTimeout(delTimer); delTimer = setTimeout(() => { confirmDel = null; renderDlBtn(); }, 3000); return; }
+  download(byId[id]);
+});
+async function updateUsage() {
+  if (!downloaded.size) { $('#count').dataset.usage = ''; renderCount(); return; }
+  let bytes = 0;
+  try { const blobs = await idbDo('readonly', s => s.getAll()); for (const b of blobs) bytes += b.size; } catch {}
+  $('#count').dataset.usage = ` · ${downloaded.size} descarregats (${mb(bytes)})`; renderCount();
+}
+function renderCount() { $('#count').textContent = `${filtered.length} episodis${$('#count').dataset.usage || ''}`; }
+function togglePlay() { if (!audio.src) return; audio.paused ? audio.play().catch(()=>{}) : audio.pause(); }
+function persist(force) {
+  const id = state.current; if (!id || !isFinite(audio.duration)) return;
+  const p = progress[id] || {};
+  p.p = audio.currentTime; p.d = audio.duration; p.at = Date.now();
+  if (audio.duration - audio.currentTime < 60) p.done = true;
+  progress[id] = p; save('bq.progress', progress);
+}
+let lastSave = 0;
+audio.addEventListener('timeupdate', () => {
+  if (!seeking && isFinite(audio.duration)) {
+    $('#pos').value = Math.round(audio.currentTime / audio.duration * 1000);
+    $('#cur').textContent = fmtTime(audio.currentTime);
+    $('#dur').textContent = fmtTime(audio.duration);
+  }
+  if (Date.now() - lastSave > 5000) { lastSave = Date.now(); persist(); }
+});
+audio.addEventListener('play', () => { $('#playIcon').innerHTML = PAUSE; $('#play').setAttribute('aria-label','Pausa'); renderList(); });
+audio.addEventListener('pause', () => { $('#playIcon').innerHTML = PLAY; $('#play').setAttribute('aria-label','Reprodueix'); persist(); renderList(); });
+audio.addEventListener('ended', () => { persist(); const p = progress[state.current]; if (p) { p.done = true; save('bq.progress', progress); } renderList(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
+
+let seeking = false;
+$('#pos').addEventListener('input', () => { seeking = true; if (isFinite(audio.duration)) $('#cur').textContent = fmtTime($('#pos').value / 1000 * audio.duration); });
+$('#pos').addEventListener('change', () => { if (isFinite(audio.duration)) audio.currentTime = $('#pos').value / 1000 * audio.duration; seeking = false; persist(); });
+$('#play').addEventListener('click', togglePlay);
+$('#back').addEventListener('click', () => audio.currentTime = Math.max(0, audio.currentTime - 15));
+$('#fwd').addEventListener('click', () => audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 30));
+$('#speed').addEventListener('click', () => {
+  state.speed = SPEEDS[(SPEEDS.indexOf(state.speed) + 1) % SPEEDS.length];
+  audio.playbackRate = state.speed; $('#speed').textContent = state.speed + '×'; save('bq.state', state);
+});
+$('#markDone').addEventListener('click', () => {
+  const id = state.current; if (!id) return;
+  const p = progress[id] || { p: 0, d: durSecs(byId[id].dur) };
+  p.done = !p.done; p.at = Date.now(); progress[id] = p; save('bq.progress', progress); renderList();
+});
+$('#npToggle').addEventListener('click', () => {
+  const d = $('#npDesc'); d.hidden = !d.hidden; $('#npToggle').setAttribute('aria-expanded', String(!d.hidden));
+});
+if ('mediaSession' in navigator) {
+  const ms = navigator.mediaSession;
+  ms.setActionHandler('play', () => audio.play());
+  ms.setActionHandler('pause', () => audio.pause());
+  ms.setActionHandler('seekbackward', () => audio.currentTime = Math.max(0, audio.currentTime - 15));
+  ms.setActionHandler('seekforward', () => audio.currentTime = audio.currentTime + 30);
+  try { ms.setActionHandler('seekto', d => audio.currentTime = d.seekTime); } catch {}
+}
+
+// --- arrencada ---
+fetch('episodes.json').then(r => r.json()).then(async data => {
+  episodes = data;
+  downloaded = new Set(load('bq.dl', []));
+  try {
+    const keys = await idbDo('readonly', s => s.getAllKeys());
+    for (const k of keys) { const b = await idbDo('readonly', s => s.get(k)); if (b) blobUrls[k] = URL.createObjectURL(b); }
+    downloaded = new Set(Object.keys(blobUrls).map(Number));
+  } catch {}
+  updateUsage();
+  for (const e of episodes) { byId[e.id] = e; e._q = norm(e.t + ' ' + e.desc); }
+  $('#speed').textContent = state.speed + '×';
+  renderChips(); applyFilter();
+  if (state.current && byId[state.current]) playEp(state.current, false);
+}).catch(() => { $('#list').innerHTML = '<li class="empty">No s\'ha pogut carregar la llista d\'episodis. Comprova la connexió i torna-ho a provar.</li>'; });
+
+if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
