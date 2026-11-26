@@ -1,5 +1,5 @@
 // Desa l'app i la llista d'episodis perquè s'obri ràpid i sense connexió (l'àudio sempre es carrega de 3Cat).
-const CACHE = 'bunquer-v3';
+const CACHE = 'bunquer-v4';
 const FILES = ['./', 'index.html', 'episodes.json', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

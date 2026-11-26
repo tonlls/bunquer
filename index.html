@@ -2,7 +2,7 @@
 <html lang="ca">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Ràdio Búnquer</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -30,7 +30,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; -webkit-tap-highlight-color: transparent; touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
 body { padding-bottom: calc(170px + env(safe-area-inset-bottom, 0px)); }
 .wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); max-width: 760px; margin: 0 auto; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
@@ -50,6 +50,9 @@ h1 small { display: block; font-family: var(--mono); font-size: .72rem; letter-s
 .chips::-webkit-scrollbar { display: none; }
 .chip { flex: none; font-family: var(--mono); font-size: .78rem; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .chip[aria-pressed="true"] { background: var(--hazard); color: #1c1e1a; border-color: var(--hazard); }
+.countrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.reset { font-family: var(--mono); font-size: .72rem; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; padding: 4px 0; }
+.reset.warn { color: #e8743b; text-decoration: none; font-weight: 500; }
 .count { font-family: var(--mono); font-size: .72rem; color: var(--muted); letter-spacing: .06em; }
 
 .section-title { font-family: var(--mono); font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--hazard); margin: 18px 0 6px; }
@@ -106,7 +109,7 @@ svg { width: 22px; height: 22px; fill: currentColor; }
   <div class="wrap">
     <input id="q" type="search" placeholder="Busca un personatge, un tema…" autocomplete="off">
     <div class="chips" id="chips" role="group" aria-label="Filtres"></div>
-    <div class="count" id="count"></div>
+    <div class="countrow"><div class="count" id="count"></div><button type="button" class="reset" id="resetDone" hidden></button></div>
   </div>
 </div>
 
@@ -155,7 +158,9 @@ const MONTHS = ['gen','febr','març','abr','maig','juny','jul','ag','set','oct',
 function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }
 function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 let progress = load('bq.progress', {});   // id -> {p: segons, d: durada, done: bool, at: timestamp}
-let state = load('bq.state', { season: 0, onlyNew: false, speed: 1, current: null, order: 'desc' });
+let state = load('bq.state', { season: 0, onlyNew: false, speed: 1, current: null, order: 'asc' });
+// per defecte, del primer episodi a l'últim (també per a qui ja tenia l'ordre antic desat)
+if (!state.v2) { state.order = 'asc'; state.v2 = true; save('bq.state', state); }
 
 let episodes = [], byId = {}, filtered = [], shown = PAGE;
 
@@ -171,7 +176,7 @@ function renderChips() {
   $('#chips').innerHTML = opts.map(([v,l]) => `<button type="button" class="chip" data-s="${v}" aria-pressed="${state.season===v}">${l}</button>`).join('')
     + `<button type="button" class="chip" data-new aria-pressed="${state.onlyNew}">No escoltats</button>`
     + `<button type="button" class="chip" data-dl aria-pressed="${!!state.onlyDl}">Descarregats</button>`
-    + `<button type="button" class="chip" data-order aria-pressed="false">${state.order==='desc'?'↓ Més nous':'↑ Més antics'}</button>`;
+    + `<button type="button" class="chip" data-order aria-pressed="false">${state.order==='desc'?'Més nous primer':'Més antics primer'}</button>`;
 }
 $('#chips').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b) return;
@@ -345,7 +350,26 @@ async function updateUsage() {
   try { const blobs = await idbDo('readonly', s => s.getAll()); for (const b of blobs) bytes += b.size; } catch {}
   $('#count').dataset.usage = ` · ${downloaded.size} descarregats (${mb(bytes)})`; renderCount();
 }
-function renderCount() { $('#count').textContent = `${filtered.length} episodis${$('#count').dataset.usage || ''}`; }
+function renderCount() {
+  $('#count').textContent = `${filtered.length} episodis${$('#count').dataset.usage || ''}`;
+  const n = Object.entries(progress).filter(([id, p]) => p.done && byId[id]).length, b = $('#resetDone');
+  b.hidden = !n;
+  if (!resetArmed) { b.classList.remove('warn'); b.textContent = `Desmarca els ${n} escoltats`; }
+}
+// desmarcar tots: cal tocar dues vegades (confirmació dins la pàgina)
+let resetArmed = false, resetTimer;
+$('#resetDone').addEventListener('click', () => {
+  const b = $('#resetDone');
+  if (!resetArmed) {
+    resetArmed = true; b.classList.add('warn'); b.textContent = 'Toca de nou per confirmar';
+    resetTimer = setTimeout(() => { resetArmed = false; renderCount(); }, 4000);
+    return;
+  }
+  clearTimeout(resetTimer); resetArmed = false;
+  for (const p of Object.values(progress)) if (p.done) { p.done = false; p.p = 0; }
+  save('bq.progress', progress);
+  applyFilter();
+});
 function togglePlay() { if (!audio.src) return; audio.paused ? audio.play().catch(()=>{}) : audio.pause(); }
 function persist(force) {
   const id = state.current; if (!id || !isFinite(audio.duration)) return;
@@ -394,6 +418,9 @@ if ('mediaSession' in navigator) {
   ms.setActionHandler('seekforward', () => audio.currentTime = audio.currentTime + 30);
   try { ms.setActionHandler('seekto', d => audio.currentTime = d.seekTime); } catch {}
 }
+
+// sense zoom: Safari ignora user-scalable=no, així que bloquegem el pessic (el doble toc ja el treu touch-action)
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
 
 // --- arrencada ---
 fetch('episodes.json').then(r => r.json()).then(async data => {
