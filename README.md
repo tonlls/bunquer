@@ -1,6 +1,6 @@
 # Ràdio Búnquer
 
-Web app per escoltar l'arxiu complet d'*El Búnquer* (Catalunya Ràdio, 2020–2025): 1.125 episodis, molts més que els 350 del feed oficial del podcast.
+Web app per escoltar l'arxiu complet d'*El Búnquer* (Catalunya Ràdio, 2020–2025): 907 episodis originals (sense les recopilacions "Millors moments"), molts més que els 350 del feed oficial del podcast.
 
 - Cerca, filtres per temporada, "Continua escoltant" i episodi aleatori.
 - Descàrrega d'episodis per escoltar-los sense connexió (es desen només al dispositiu).

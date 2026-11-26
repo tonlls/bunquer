@@ -397,7 +397,8 @@ if ('mediaSession' in navigator) {
 
 // --- arrencada ---
 fetch('episodes.json').then(r => r.json()).then(async data => {
-  episodes = data;
+  // fora les recopilacions "Millors moments": només episodis originals
+  episodes = data.filter(e => !/^millors moments/i.test(e.t));
   downloaded = new Set(load('bq.dl', []));
   try {
     const keys = await idbDo('readonly', s => s.getAllKeys());
