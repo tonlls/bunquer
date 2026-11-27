@@ -30,6 +30,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; -webkit-tap-highlight-color: transparent; touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
 body { padding-bottom: calc(170px + env(safe-area-inset-bottom, 0px)); }
 .wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); max-width: 760px; margin: 0 auto; }
@@ -50,6 +51,8 @@ h1 small { display: block; font-family: var(--mono); font-size: .72rem; letter-s
 .chips::-webkit-scrollbar { display: none; }
 .chip { flex: none; font-family: var(--mono); font-size: .78rem; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .chip[aria-pressed="true"] { background: var(--hazard); color: #1c1e1a; border-color: var(--hazard); }
+.updatebar { display: block; width: 100%; background: var(--hazard); color: #1c1e1a; font-weight: 600; padding: 10px 16px; text-align: center; }
+.ver { color: var(--line); }
 .countrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .reset { font-family: var(--mono); font-size: .72rem; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; padding: 4px 0; }
 .reset.warn { color: #e8743b; text-decoration: none; font-weight: 500; }
@@ -100,10 +103,12 @@ svg { width: 22px; height: 22px; fill: currentColor; }
 <body>
 <header>
   <div class="wrap">
-    <h1><small>Arxiu complet · 2020–2025</small>El Búnquer</h1>
+    <h1><small>Arxiu complet · 2020–2025 <span class="ver">· v5</span></small>El Búnquer</h1>
     <button class="random" id="random" type="button">Aleatori</button>
   </div>
 </header>
+
+<button type="button" class="updatebar" id="updateBar" hidden>Hi ha una versió nova. Toca per actualitzar.</button>
 
 <div class="controls">
   <div class="wrap">
@@ -200,6 +205,7 @@ function applyFilter() {
 }
 
 // --- llista ---
+const epLabel = e => `T${e.s} · ${e.n ? 'Ep. ' + e.n : 'Especial'}`;
 function epRow(e) {
   const pr = progress[e.id], tot = pr?.d || durSecs(e.dur);
   const pct = pr && tot ? Math.min(100, pr.p / tot * 100) : 0;
@@ -207,7 +213,7 @@ function epRow(e) {
   const cls = ['ep', pr?.done && 'done', playing && 'playing'].filter(Boolean).join(' ');
   const icon = pr?.done ? '✓' : (playing && !audio.paused ? '❚❚' : '▶');
   return `<li class="${cls}" data-id="${e.id}">
-    <div class="meta"><span class="s">T${e.s}</span><span>${fmtDate(e.d)}</span><span>${e.dur.replace(/^00:/,'')}</span>${downloaded.has(e.id) ? '<span class="dl">↓ al mòbil</span>' : ''}${pr && !pr.done && pr.p > 30 ? `<span>queden ${fmtTime(tot - pr.p)}</span>` : ''}</div>
+    <div class="meta"><span class="s">${epLabel(e)}</span><span>${fmtDate(e.d)}</span><span>${e.dur.replace(/^00:/,'')}</span>${downloaded.has(e.id) ? '<span class="dl">↓ al mòbil</span>' : ''}${pr && !pr.done && pr.p > 30 ? `<span>queden ${fmtTime(tot - pr.p)}</span>` : ''}</div>
     <div class="t">${esc(e.t)}</div>
     ${pct > 0 && !pr.done ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
     <div class="side" aria-hidden="true">${icon}</div>
@@ -246,7 +252,7 @@ function playEp(id, autoplay) {
   audio.addEventListener('loadedmetadata', () => { if (start > 0) audio.currentTime = start; audio.playbackRate = state.speed; }, { once: true });
   $('#player').hidden = false;
   $('#npTitle').textContent = e.t;
-  $('#npDate').textContent = `T${e.s} · ${fmtDate(e.d)}`;
+  $('#npDate').textContent = `${epLabel(e)} · ${fmtDate(e.d)}`;
   $('#npDesc').textContent = e.desc || 'Sense descripció.';
   $('#npImg').src = e.img || 'icon-192.png';
   $('#dur').textContent = fmtTime(pr?.d || durSecs(e.dur));
@@ -425,7 +431,8 @@ for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEv
 // --- arrencada ---
 fetch('episodes.json').then(r => r.json()).then(async data => {
   // fora les recopilacions "Millors moments": només episodis originals
-  episodes = data.filter(e => !/^millors moments/i.test(e.t));
+  episodes = data.filter(e => !/^millors moments/i.test(e.t))
+    .sort((a, b) => b.d.localeCompare(a.d) || (b.n || 0) - (a.n || 0)); // base: més nous primer
   downloaded = new Set(load('bq.dl', []));
   try {
     const keys = await idbDo('readonly', s => s.getAllKeys());
@@ -433,13 +440,26 @@ fetch('episodes.json').then(r => r.json()).then(async data => {
     downloaded = new Set(Object.keys(blobUrls).map(Number));
   } catch {}
   updateUsage();
-  for (const e of episodes) { byId[e.id] = e; e._q = norm(e.t + ' ' + e.desc); }
+  for (const e of episodes) { byId[e.id] = e; e._q = norm(`${e.t} ${e.desc} ${e.n ? e.s + 'x' + e.n : ''}`); }
   $('#speed').textContent = state.speed + '×';
   renderChips(); applyFilter();
   if (state.current && byId[state.current]) playEp(state.current, false);
 }).catch(() => { $('#list').innerHTML = '<li class="empty">No s\'ha pogut carregar la llista d\'episodis. Comprova la connexió i torna-ho a provar.</li>'; });
 
-if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+// actualitzacions: comprova si hi ha versió nova cada cop que l'app torna a primer pla
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return; // primera instal·lació, no cal recarregar
+    persist();
+    if (audio.paused) location.reload();
+    else { const b = $('#updateBar'); b.hidden = false; }
+  });
+}
+$('#updateBar').addEventListener('click', () => { persist(); location.reload(); });
 </script>
 </body>
 </html>

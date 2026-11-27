@@ -19,6 +19,27 @@ def season_of(y, m):
     return start - 2019
 
 
+def number_episodes(eps):
+    """Afegeix 'n' (número d'episodi dins la temporada) a partir de "Programa 3x82" a la descripció.
+    Els especials sense número tenen n=None i hereten la temporada de l'episodi anterior.
+    Si el número de la descripció està clarament mal escrit, es fa servir la posició per data."""
+    pos, prev_season = {}, 1
+    for e in sorted(eps, key=lambda x: (x["d"], x["id"])):
+        if re.match(r"millors moments", e["t"], re.I):
+            e["n"] = None
+            e["s"] = prev_season
+            continue
+        m = re.search(r"(\d+)\s*[xX]\s*(\d+)", e["desc"])
+        if not m:
+            e["n"] = None
+            e["s"] = prev_season
+            continue
+        s, n = int(m.group(1)), int(m.group(2))
+        pos[s] = pos.get(s, 0) + 1
+        e["s"] = prev_season = s
+        e["n"] = n if abs(n - pos[s]) <= 2 else pos[s]
+
+
 def main():
     out, page = [], 1
     while True:
@@ -44,6 +65,7 @@ def main():
         if page >= pag["total_pagines"]:
             break
         page += 1
+    number_episodes(out)
     with open("episodes.json", "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
     print(len(out), "episodis;", out[-1]["d"], "->", out[0]["d"])
