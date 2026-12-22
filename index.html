@@ -32,7 +32,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; -webkit-tap-highlight-color: transparent; touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
-body { padding-bottom: calc(170px + env(safe-area-inset-bottom, 0px)); }
+body { padding-bottom: calc(220px + env(safe-area-inset-bottom, 0px)); }
 .wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); max-width: 760px; margin: 0 auto; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--hazard); outline-offset: 2px; }
@@ -51,6 +51,10 @@ h1 small { display: block; font-family: var(--mono); font-size: .72rem; letter-s
 .chips::-webkit-scrollbar { display: none; }
 .chip { flex: none; font-family: var(--mono); font-size: .78rem; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .chip[aria-pressed="true"] { background: var(--hazard); color: #1c1e1a; border-color: var(--hazard); }
+.parts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.parts button { min-height: 36px; padding: 6px 4px; font-size: .85rem; font-weight: 500; color: var(--muted); }
+.parts button + button { border-left: 1px solid var(--line); }
+.parts button[aria-pressed="true"] { background: var(--olive); color: var(--fg); }
 .updatebar { display: block; width: 100%; background: var(--hazard); color: #1c1e1a; font-weight: 600; padding: 10px 16px; text-align: center; }
 .ver { color: var(--line); }
 .countrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -103,7 +107,7 @@ svg { width: 22px; height: 22px; fill: currentColor; }
 <body>
 <header>
   <div class="wrap">
-    <h1><small>Arxiu complet · 2020–2025 <span class="ver">· v5</span></small>El Búnquer</h1>
+    <h1><small>Arxiu complet · 2020–2025 <span class="ver">· v6</span></small>El Búnquer</h1>
     <button class="random" id="random" type="button">Aleatori</button>
   </div>
 </header>
@@ -113,6 +117,9 @@ svg { width: 22px; height: 22px; fill: currentColor; }
 <div class="controls">
   <div class="wrap">
     <input id="q" type="search" placeholder="Busca un personatge, un tema…" autocomplete="off">
+    <div class="parts" id="partFilter" role="group" aria-label="Quina part vols escoltar">
+      <button type="button" data-part="all">Tot l'episodi</button><button type="button" data-part="h">La història</button><button type="button" data-part="n">La Neus</button>
+    </div>
     <div class="chips" id="chips" role="group" aria-label="Filtres"></div>
     <div class="countrow"><div class="count" id="count"></div><button type="button" class="reset" id="resetDone" hidden></button></div>
   </div>
@@ -136,6 +143,7 @@ svg { width: 22px; height: 22px; fill: currentColor; }
       </div>
     </div>
     <div class="desc" id="npDesc" hidden></div>
+    <div class="parts" id="jump" role="group" aria-label="Salta a una part" hidden><button type="button" data-part="h">La història</button><button type="button" data-part="n">La Neus</button></div>
     <div class="seek"><span id="cur">0:00</span><input id="pos" type="range" min="0" max="1000" value="0" aria-label="Posició"><span id="dur">0:00</span></div>
     <div class="btns">
       <button type="button" class="txt" id="speed" aria-label="Velocitat">1×</button>
@@ -167,6 +175,34 @@ let state = load('bq.state', { season: 0, onlyNew: false, speed: 1, current: nul
 // per defecte, del primer episodi a l'últim (també per a qui ja tenia l'ordre antic desat)
 if (!state.v2) { state.order = 'asc'; state.v2 = true; save('bq.state', state); }
 
+// parts: 'all' (sencer), 'h' (la història), 'n' (la Neus). state.part = filtre de la llista; state.playPart = el que sona
+state.part ||= 'all'; state.playPart ||= 'all';
+let cuts = {};   // id -> segon on comença la part de la Neus (només els episodis on el tall és clar)
+const PART_NAMES = { h: 'Només la història', n: 'Només la Neus' };
+const pkey = (id, part) => part === 'all' ? id : `${id}:${part}`;
+const prog = (id, part = state.part) => progress[pkey(id, part)];
+function isDone(id, part = state.part) {
+  if (progress[id]?.done) return true;
+  const h = !!prog(id, 'h')?.done, n = !!prog(id, 'n')?.done;
+  return part === 'all' ? h && n : part === 'h' ? h : n;
+}
+function setDone(id, part, val) {
+  const set = (pt, v) => {
+    const k = pkey(id, pt), p = progress[k] || (v ? { p: 0, d: durSecs(byId[id].dur) } : null);
+    if (!p) return;
+    if (!v && p.done) p.p = 0;
+    p.done = v; p.at = Date.now(); progress[k] = p;
+  };
+  if (part === 'all') { set('all', val); if (!val) { set('h', false); set('n', false); } }
+  else {
+    if (!val && progress[id]?.done) { set('all', false); set(part === 'h' ? 'n' : 'h', true); }
+    set(part, val);
+  }
+  save('bq.progress', progress);
+}
+// inici i final (en segons) d'una part
+function range(id, part, total) { const c = cuts[id]; return part === 'h' ? [0, c] : part === 'n' ? [c, total] : [0, total]; }
+
 let episodes = [], byId = {}, filtered = [], shown = PAGE;
 
 const fmtDate = iso => { const [y,m,d] = iso.split('-'); return `${+d} ${MONTHS[m-1]} ${y}`; };
@@ -191,13 +227,19 @@ $('#chips').addEventListener('click', e => {
   else state.order = state.order === 'desc' ? 'asc' : 'desc';
   save('bq.state', state); renderChips(); applyFilter();
 });
+function renderParts() { for (const b of $('#partFilter').children) b.setAttribute('aria-pressed', String(b.dataset.part === state.part)); }
+$('#partFilter').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  state.part = b.dataset.part; save('bq.state', state); renderParts(); applyFilter();
+});
 let qTimer; $('#q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(applyFilter, 150); });
 
 function applyFilter() {
   const q = norm($('#q').value.trim());
   filtered = episodes.filter(e =>
     (!state.season || e.s === state.season) &&
-    (!state.onlyNew || !progress[e.id]?.done) &&
+    (state.part === 'all' || cuts[e.id]) &&
+    (!state.onlyNew || !isDone(e.id)) &&
     (!state.onlyDl || downloaded.has(e.id)) &&
     (!q || e._q.includes(q)));
   if (state.order === 'asc') filtered = filtered.slice().reverse();
@@ -207,52 +249,61 @@ function applyFilter() {
 // --- llista ---
 const epLabel = e => `T${e.s} · ${e.n ? 'Ep. ' + e.n : 'Especial'}`;
 function epRow(e) {
-  const pr = progress[e.id], tot = pr?.d || durSecs(e.dur);
-  const pct = pr && tot ? Math.min(100, pr.p / tot * 100) : 0;
-  const playing = state.current === e.id;
-  const cls = ['ep', pr?.done && 'done', playing && 'playing'].filter(Boolean).join(' ');
-  const icon = pr?.done ? '✓' : (playing && !audio.paused ? '❚❚' : '▶');
+  const pr = prog(e.id), done = isDone(e.id), tot = pr?.d || durSecs(e.dur), [from, to] = range(e.id, state.part, tot);
+  const pct = pr && to > from ? Math.max(0, Math.min(100, (pr.p - from) / (to - from) * 100)) : 0;
+  const playing = isCurrent(e.id);
+  const cls = ['ep', done && 'done', playing && 'playing'].filter(Boolean).join(' ');
+  const icon = done ? '✓' : (playing && !audio.paused ? '❚❚' : '▶');
   return `<li class="${cls}" data-id="${e.id}">
-    <div class="meta"><span class="s">${epLabel(e)}</span><span>${fmtDate(e.d)}</span><span>${e.dur.replace(/^00:/,'')}</span>${downloaded.has(e.id) ? '<span class="dl">↓ al mòbil</span>' : ''}${pr && !pr.done && pr.p > 30 ? `<span>queden ${fmtTime(tot - pr.p)}</span>` : ''}</div>
+    <div class="meta"><span class="s">${epLabel(e)}</span><span>${fmtDate(e.d)}</span><span>${state.part === 'all' ? e.dur.replace(/^00:/,'') : fmtTime(to - from)}</span>${downloaded.has(e.id) ? '<span class="dl">↓ al mòbil</span>' : ''}${pr && !done && pr.p - from > 30 ? `<span>queden ${fmtTime(to - pr.p)}</span>` : ''}</div>
     <div class="t">${esc(e.t)}</div>
-    ${pct > 0 && !pr.done ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
+    ${pct > 0 && !done ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
     <div class="side" aria-hidden="true">${icon}</div>
   </li>`;
 }
+const isCurrent = id => state.current === id && state.playPart === state.part;
+function emptyMsg() {
+  const noCuts = state.part !== 'all' && state.season && !episodes.some(e => e.s === state.season && cuts[e.id]);
+  return noCuts ? "Els episodis d'aquesta temporada encara no estan separats per parts. Els trobaràs sencers a «Tot l'episodi»." : 'Cap episodi coincideix amb la cerca.';
+}
 function renderList() {
   renderCount();
-  $('#list').innerHTML = filtered.length ? filtered.slice(0, shown).map(epRow).join('') : '<li class="empty">Cap episodi coincideix amb la cerca.</li>';
+  $('#list').innerHTML = filtered.length ? filtered.slice(0, shown).map(epRow).join('') : `<li class="empty">${emptyMsg()}</li>`;
   $('#more').hidden = shown >= filtered.length;
   renderResume();
 }
 function renderResume() {
-  const inProg = Object.entries(progress).filter(([id,p]) => !p.done && p.p > 30 && byId[id]).sort((a,b) => b[1].at - a[1].at).slice(0, 3);
-  $('#resume').innerHTML = inProg.length && !$('#q').value ? `<div class="section-title">Continua escoltant</div><ul>${inProg.map(([id]) => epRow(byId[id])).join('')}</ul><div class="section-title">Tots els episodis</div>` : '';
+  const inProg = episodes.filter(e => {
+    const p = prog(e.id);
+    return p && !isDone(e.id) && (state.part === 'all' || cuts[e.id]) && p.p - range(e.id, state.part, p.d)[0] > 30;
+  }).sort((a, b) => prog(b.id).at - prog(a.id).at).slice(0, 3);
+  $('#resume').innerHTML = inProg.length && !$('#q').value ? `<div class="section-title">Continua escoltant</div><ul>${inProg.map(epRow).join('')}</ul><div class="section-title">Tots els episodis</div>` : '';
 }
 $('#more').addEventListener('click', () => { shown += PAGE; renderList(); });
 document.addEventListener('click', e => {
   const li = e.target.closest('.ep'); if (!li) return;
   const id = +li.dataset.id;
-  if (state.current === id) togglePlay(); else playEp(id, true);
+  if (isCurrent(id)) togglePlay(); else playEp(id, true);
 });
 $('#random').addEventListener('click', () => {
-  const pool = episodes.filter(e => !progress[e.id]?.done);
-  const e = (pool.length ? pool : episodes)[Math.floor(Math.random() * (pool.length || episodes.length))];
-  playEp(e.id, true);
+  const all = episodes.filter(e => state.part === 'all' || cuts[e.id]);
+  const fresh = all.filter(e => !isDone(e.id)), pool = fresh.length ? fresh : all;
+  if (pool.length) playEp(pool[Math.floor(Math.random() * pool.length)].id, true);
 });
 
 // --- reproductor ---
-function playEp(id, autoplay) {
+function playEp(id, autoplay, part = state.part) {
   const e = byId[id]; if (!e) return;
-  state.current = id; save('bq.state', state);
+  persist();
+  state.current = id; state.playPart = cuts[id] ? part : 'all'; save('bq.state', state);
   setSource(e);
   audio.playbackRate = state.speed;
-  const pr = progress[id];
-  const start = pr && !pr.done ? pr.p : 0;
+  const pr = prog(id, state.playPart), from = range(id, state.playPart, 0)[0];
+  const start = pr && !isDone(id, state.playPart) ? Math.max(from, pr.p) : from;
   audio.addEventListener('loadedmetadata', () => { if (start > 0) audio.currentTime = start; audio.playbackRate = state.speed; }, { once: true });
   $('#player').hidden = false;
   $('#npTitle').textContent = e.t;
-  $('#npDate').textContent = `${epLabel(e)} · ${fmtDate(e.d)}`;
+  renderNow(start);
   $('#npDesc').textContent = e.desc || 'Sense descripció.';
   $('#npImg').src = e.img || 'icon-192.png';
   $('#dur').textContent = fmtTime(pr?.d || durSecs(e.dur));
@@ -263,6 +314,38 @@ function playEp(id, autoplay) {
   if (autoplay) audio.play().catch(() => {});
   renderDlBtn(); renderList();
 }
+
+// línia de sota el títol i botons per saltar a cada part
+function renderNow(t = audio.currentTime) {
+  const e = byId[state.current]; if (!e) return;
+  const c = cuts[e.id], label = `${epLabel(e)} · ${fmtDate(e.d)}${PART_NAMES[state.playPart] ? ' · ' + PART_NAMES[state.playPart] : ''}`;
+  if ($('#npDate').textContent !== label) $('#npDate').textContent = label;
+  $('#jump').hidden = !c;
+  if (c) for (const b of $('#jump').children) {
+    const on = String((t >= c - 0.5) === (b.dataset.part === 'n'));
+    if (b.getAttribute('aria-pressed') !== on) b.setAttribute('aria-pressed', on);
+  }
+}
+// salt lliure: si s'escolta només una part i el salt cau a l'altra, passa a escoltar aquella
+function seekTo(t) {
+  const c = cuts[state.current];
+  if (state.playPart !== 'all' && c) {
+    const part = t >= c ? 'n' : 'h';
+    if (part !== state.playPart) { persist(); state.playPart = part; save('bq.state', state); }
+  }
+  audio.currentTime = t; persist(); renderNow(t); renderList();
+}
+// ±segons: no surt de la part que s'escolta
+function skip(d) {
+  const [from, to] = range(state.current, state.playPart, audio.duration || 0);
+  audio.currentTime = Math.max(from, Math.min(to, audio.currentTime + d));
+}
+$('#jump').addEventListener('click', e => {
+  const b = e.target.closest('button'), c = cuts[state.current]; if (!b || !c) return;
+  if (!isFinite(audio.duration)) return void playEp(state.current, true, b.dataset.part);
+  seekTo(b.dataset.part === 'n' ? c : 0);
+  audio.play().catch(() => {});
+});
 
 // --- descàrregues (IndexedDB, només al dispositiu) ---
 let downloaded = new Set(), dlJobs = {}, blobUrls = {}, confirmDel = null;
@@ -358,7 +441,7 @@ async function updateUsage() {
 }
 function renderCount() {
   $('#count').textContent = `${filtered.length} episodis${$('#count').dataset.usage || ''}`;
-  const n = Object.entries(progress).filter(([id, p]) => p.done && byId[id]).length, b = $('#resetDone');
+  const n = episodes.filter(e => (state.part === 'all' || cuts[e.id]) && isDone(e.id)).length, b = $('#resetDone');
   b.hidden = !n;
   if (!resetArmed) { b.classList.remove('warn'); b.textContent = `Desmarca els ${n} escoltats`; }
 }
@@ -372,17 +455,20 @@ $('#resetDone').addEventListener('click', () => {
     return;
   }
   clearTimeout(resetTimer); resetArmed = false;
-  for (const p of Object.values(progress)) if (p.done) { p.done = false; p.p = 0; }
-  save('bq.progress', progress);
+  for (const e of episodes) if ((state.part === 'all' || cuts[e.id]) && isDone(e.id)) setDone(e.id, state.part, false);
   applyFilter();
 });
-function togglePlay() { if (!audio.src) return; audio.paused ? audio.play().catch(()=>{}) : audio.pause(); }
+function togglePlay() { if (!audio.src) return; audio.paused ? resume() : audio.pause(); }
+function resume() {
+  if (state.playPart === 'h' && audio.currentTime >= cuts[state.current] - 0.5) audio.currentTime = 0; // història acabada: torna a començar
+  audio.play().catch(() => {});
+}
 function persist(force) {
   const id = state.current; if (!id || !isFinite(audio.duration)) return;
-  const p = progress[id] || {};
-  p.p = audio.currentTime; p.d = audio.duration; p.at = Date.now();
-  if (audio.duration - audio.currentTime < 60) p.done = true;
-  progress[id] = p; save('bq.progress', progress);
+  const part = state.playPart, k = pkey(id, part), p = progress[k] || {}, [from, to] = range(id, part, audio.duration);
+  p.p = Math.max(from, Math.min(to, audio.currentTime)); p.d = audio.duration; p.at = Date.now();
+  if (to - p.p < (part === 'h' ? 5 : 60)) p.done = true;
+  progress[k] = p; save('bq.progress', progress);
 }
 let lastSave = 0;
 audio.addEventListener('timeupdate', () => {
@@ -391,45 +477,51 @@ audio.addEventListener('timeupdate', () => {
     $('#cur').textContent = fmtTime(audio.currentTime);
     $('#dur').textContent = fmtTime(audio.duration);
   }
+  renderNow();
+  // només la història: para quan comença la part de la Neus
+  if (state.playPart === 'h' && !audio.paused && audio.currentTime >= cuts[state.current]) { audio.pause(); return; }
   if (Date.now() - lastSave > 5000) { lastSave = Date.now(); persist(); }
 });
 audio.addEventListener('play', () => { $('#playIcon').innerHTML = PAUSE; $('#play').setAttribute('aria-label','Pausa'); renderList(); });
 audio.addEventListener('pause', () => { $('#playIcon').innerHTML = PLAY; $('#play').setAttribute('aria-label','Reprodueix'); persist(); renderList(); });
-audio.addEventListener('ended', () => { persist(); const p = progress[state.current]; if (p) { p.done = true; save('bq.progress', progress); } renderList(); });
+audio.addEventListener('ended', () => { persist(); setDone(state.current, state.playPart, true); renderList(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
 
 let seeking = false;
 $('#pos').addEventListener('input', () => { seeking = true; if (isFinite(audio.duration)) $('#cur').textContent = fmtTime($('#pos').value / 1000 * audio.duration); });
-$('#pos').addEventListener('change', () => { if (isFinite(audio.duration)) audio.currentTime = $('#pos').value / 1000 * audio.duration; seeking = false; persist(); });
+$('#pos').addEventListener('change', () => { if (isFinite(audio.duration)) seekTo($('#pos').value / 1000 * audio.duration); seeking = false; });
 $('#play').addEventListener('click', togglePlay);
-$('#back').addEventListener('click', () => audio.currentTime = Math.max(0, audio.currentTime - 15));
-$('#fwd').addEventListener('click', () => audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 30));
+$('#back').addEventListener('click', () => skip(-15));
+$('#fwd').addEventListener('click', () => skip(30));
 $('#speed').addEventListener('click', () => {
   state.speed = SPEEDS[(SPEEDS.indexOf(state.speed) + 1) % SPEEDS.length];
   audio.playbackRate = state.speed; $('#speed').textContent = state.speed + '×'; save('bq.state', state);
 });
 $('#markDone').addEventListener('click', () => {
   const id = state.current; if (!id) return;
-  const p = progress[id] || { p: 0, d: durSecs(byId[id].dur) };
-  p.done = !p.done; p.at = Date.now(); progress[id] = p; save('bq.progress', progress); renderList();
+  setDone(id, state.playPart, !isDone(id, state.playPart)); renderList();
 });
 $('#npToggle').addEventListener('click', () => {
   const d = $('#npDesc'); d.hidden = !d.hidden; $('#npToggle').setAttribute('aria-expanded', String(!d.hidden));
 });
 if ('mediaSession' in navigator) {
   const ms = navigator.mediaSession;
-  ms.setActionHandler('play', () => audio.play());
+  ms.setActionHandler('play', resume);
   ms.setActionHandler('pause', () => audio.pause());
-  ms.setActionHandler('seekbackward', () => audio.currentTime = Math.max(0, audio.currentTime - 15));
-  ms.setActionHandler('seekforward', () => audio.currentTime = audio.currentTime + 30);
-  try { ms.setActionHandler('seekto', d => audio.currentTime = d.seekTime); } catch {}
+  ms.setActionHandler('seekbackward', () => skip(-15));
+  ms.setActionHandler('seekforward', () => skip(30));
+  try { ms.setActionHandler('seekto', d => seekTo(d.seekTime)); } catch {}
 }
 
 // sense zoom: Safari ignora user-scalable=no, així que bloquegem el pessic (el doble toc ja el treu touch-action)
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
 
 // --- arrencada ---
-fetch('episodes.json').then(r => r.json()).then(async data => {
+Promise.all([
+  fetch('episodes.json').then(r => r.json()),
+  fetch('sections.json').then(r => r.json()).catch(() => ({})), // sense talls, tot funciona sencer
+]).then(async ([data, sections]) => {
+  cuts = sections;
   // fora les recopilacions "Millors moments": només episodis originals
   episodes = data.filter(e => !/^millors moments/i.test(e.t))
     .sort((a, b) => b.d.localeCompare(a.d) || (b.n || 0) - (a.n || 0)); // base: més nous primer
@@ -442,8 +534,8 @@ fetch('episodes.json').then(r => r.json()).then(async data => {
   updateUsage();
   for (const e of episodes) { byId[e.id] = e; e._q = norm(`${e.t} ${e.desc} ${e.n ? e.s + 'x' + e.n : ''}`); }
   $('#speed').textContent = state.speed + '×';
-  renderChips(); applyFilter();
-  if (state.current && byId[state.current]) playEp(state.current, false);
+  renderChips(); renderParts(); applyFilter();
+  if (state.current && byId[state.current]) playEp(state.current, false, state.playPart);
 }).catch(() => { $('#list').innerHTML = '<li class="empty">No s\'ha pogut carregar la llista d\'episodis. Comprova la connexió i torna-ho a provar.</li>'; });
 
 // actualitzacions: comprova si hi ha versió nova cada cop que l'app torna a primer pla
