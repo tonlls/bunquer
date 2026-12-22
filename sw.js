@@ -1,6 +1,6 @@
 // Desa l'app i la llista d'episodis perquè s'obri sense connexió (l'àudio es carrega de 3Cat o de les descàrregues).
 // Canvia CACHE a cada publicació: així el mòbil detecta la versió nova i l'app es recarrega sola.
-const CACHE = 'bunquer-v6';
+const CACHE = 'bunquer-v7';
 const FILES = ['./', 'index.html', 'episodes.json', 'sections.json', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
